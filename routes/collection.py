@@ -41,6 +41,7 @@ def collection_page():
         "collection.html",
         job_status=job_status,
         allowed_hosts=settings["allowed_hosts"],
+        allow_public_urls=settings["allow_public_urls"],
         duplicate_policy=settings["duplicate_policy"],
     )
 

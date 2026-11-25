@@ -71,16 +71,19 @@ class SampleSourceAdapter(SourceAdapter):
 
 
 class AuthorizedHttpSourceAdapter(SourceAdapter):
-    """HTTP adapter for explicitly allowlisted external sources with SSRF protection."""
+    """HTTP adapter for live public/allowlisted sources with SSRF protection."""
 
     MAX_REDIRECTS = 3
 
-    def __init__(self, allowed_hosts: list[str]) -> None:
+    def __init__(self, allowed_hosts: list[str], allow_public_urls: bool = True) -> None:
         self.allowed_hosts = [h.strip().lower() for h in allowed_hosts if h.strip()]
+        self.allow_public_urls = allow_public_urls
 
     def supports(self, normalized_url: str) -> bool:
         host = (urlparse(normalized_url).hostname or "").lower()
-        return host != "sample.gigscope.local" and host in self.allowed_hosts
+        if host == "sample.gigscope.local":
+            return False
+        return self.allow_public_urls or "*" in self.allowed_hosts or host in self.allowed_hosts
 
     def fetch_and_parse(
         self, normalized_url: str, timeout: int = 10
@@ -93,7 +96,10 @@ class AuthorizedHttpSourceAdapter(SourceAdapter):
 
         for _ in range(self.MAX_REDIRECTS + 1):
             ok, validated_url, err = validate_url_against_allowlist(
-                current_url, self.allowed_hosts, resolve_dns=True
+                current_url,
+                self.allowed_hosts,
+                resolve_dns=True,
+                allow_public_urls=self.allow_public_urls,
             )
             if not ok:
                 raise CollectionError(err)
@@ -238,6 +244,7 @@ class CollectionManager:
     ) -> None:
         settings = get_settings(self.db_path)
         allowed_hosts = settings["allowed_hosts"]
+        allow_public_urls = settings["allow_public_urls"]
         timeout = settings["request_timeout"]
         duplicate_policy = settings["duplicate_policy"]
 
@@ -245,7 +252,7 @@ class CollectionManager:
         adapters.extend(
             [
                 SampleSourceAdapter(),
-                AuthorizedHttpSourceAdapter(allowed_hosts),
+                AuthorizedHttpSourceAdapter(allowed_hosts, allow_public_urls=allow_public_urls),
             ]
         )
 
@@ -265,6 +272,7 @@ class CollectionManager:
                     raw_url,
                     allowed_hosts,
                     resolve_dns=(custom_adapters is None),
+                    allow_public_urls=allow_public_urls,
                 )
                 if not ok:
                     self._record_item_result(idx, norm_url, "failed", err, None)

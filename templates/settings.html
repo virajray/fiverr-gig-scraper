@@ -55,8 +55,25 @@
           </label>
         </div>
 
+        <div class="form-check mb-3">
+          <input
+            class="form-check-input"
+            type="checkbox"
+            name="allow_public_urls"
+            value="1"
+            id="allowPublicUrls"
+            {% if settings.allow_public_urls %}checked{% endif %}
+          />
+          <label class="form-check-label small fw-semibold" for="allowPublicUrls">
+            Allow any public HTTP/HTTPS URL (with SSRF protection)
+          </label>
+          <div class="form-text">
+            When unchecked, only hosts in the allowlist below are permitted. Private/local IPs are always blocked.
+          </div>
+        </div>
+
         <div class="mb-3">
-          <label class="form-label fw-semibold">Authorized Source Allowlist (one host per line)</label>
+          <label class="form-label fw-semibold">Authorized Source Allowlist (when public URLs are disabled)</label>
           <textarea name="allowed_hosts" rows="3" class="form-control font-monospace">{{ settings.allowed_hosts|join('\n') }}</textarea>
           <div class="form-text">
             Only explicitly authorized hosts are permitted. <code>sample.gigscope.local</code> is always included for local testing.

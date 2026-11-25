@@ -196,6 +196,12 @@ def test_disallowed_hosts_and_ssrf_rejected_before_outbound_request(monkeypatch)
     assert not ok
     assert "http://" in err
 
+    # NAT64 public IPv4 (104.18.114.47) should be allowed; NAT64 loopback (127.0.0.1) blocked
+    from scraper.processor import is_ip_disallowed
+
+    assert not is_ip_disallowed("64:ff9b::6812:722f")
+    assert is_ip_disallowed("64:ff9b::7f00:1")
+
 
 def test_source_timeout_reported_without_crashing(app_ctx, client, monkeypatch):
     app, _ = app_ctx
@@ -204,7 +210,7 @@ def test_source_timeout_reported_without_crashing(app_ctx, client, monkeypatch):
         {"allowed_hosts": ["sample.gigscope.local", "authorized.example.org"]},
     )
 
-    def mock_validate(raw_url, allowed_hosts, resolve_dns=True):
+    def mock_validate(raw_url, allowed_hosts, resolve_dns=True, allow_public_urls=False):
         return True, normalize_url(raw_url), ""
 
     def mock_get(*args, **kwargs):
@@ -325,3 +331,77 @@ def test_excel_export_all_filtered_and_selected(app_ctx, client):
     sel_file.write_bytes(resp_sel.data)
     wb_sel = openpyxl.load_workbook(sel_file)
     assert wb_sel["Gigs"].max_row == 2
+
+
+def test_live_public_url_html_jsonld_parsing(app_ctx, client, monkeypatch):
+    app, _ = app_ctx
+
+    sample_html = """
+    <html>
+      <head>
+        <title>Fallback Title</title>
+        <meta property="og:image" content="https://cdn.example.org/thumb.png" />
+        <script type="application/ld+json">
+        {
+          "@type": "Service",
+          "name": "Social Media Management Service",
+          "description": "Full monthly content calendar and engagement.",
+          "category": "Digital Marketing",
+          "keywords": "social media, content, marketing",
+          "author": {"@type": "Person", "name": "alex_marketer"},
+          "aggregateRating": {"ratingValue": "4.9", "reviewCount": "31"},
+          "offers": [
+            {"name": "Basic", "price": "45", "priceCurrency": "USD", "description": "7 days"},
+            {"name": "Standard", "price": "95", "priceCurrency": "USD", "description": "14 days"}
+          ]
+        }
+        </script>
+      </head>
+      <body><h1>Ignored H1</h1></body>
+    </html>
+    """
+
+    class FakeResp:
+        is_redirect = False
+        status_code = 200
+        encoding = "utf-8"
+        headers = {}
+
+        def iter_content(self, chunk_size=16384):
+            yield sample_html.encode("utf-8")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        "scraper.collector.validate_url_against_allowlist",
+        lambda raw_url, allowed_hosts, resolve_dns=True, allow_public_urls=False: (
+            True,
+            normalize_url(raw_url),
+            "",
+        ),
+    )
+    monkeypatch.setattr("scraper.collector.requests.get", lambda *a, **kw: FakeResp())
+
+    token = _get_csrf(client, "/collection")
+    client.post(
+        "/collection",
+        data={
+            "csrf_token": token,
+            "urls": "https://public.example.org/services/social-media",
+        },
+    )
+    app.extensions["collection_manager"].wait_for_completion()
+    rec = get_gig_by_url(
+        app.config["DATABASE_PATH"],
+        "https://public.example.org/services/social-media",
+    )
+    assert rec is not None
+    assert rec["gig_title"] == "Social Media Management Service"
+    assert rec["seller_username"] == "alex_marketer"
+    assert rec["basic_price"] == 45.0
+    assert rec["basic_currency"] == "USD"
+    assert rec["standard_price"] == 95.0
+    assert rec["total_reviews"] == 31
+    assert rec["average_rating"] == 4.9
+    assert "https://cdn.example.org/thumb.png" in rec["gig_images"]

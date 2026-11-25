@@ -51,6 +51,7 @@ def settings_page():
         ]
         if "sample.gigscope.local" not in allowed_hosts:
             allowed_hosts.insert(0, "sample.gigscope.local")
+        allow_public_urls = request.form.get("allow_public_urls") == "1"
 
         if not export_dir:
             flash("Export directory cannot be empty.", "danger")
@@ -66,6 +67,7 @@ def settings_page():
                 "confirm_overwrite_edited": confirm_overwrite,
                 "page_size": page_size,
                 "request_timeout": request_timeout,
+                "allow_public_urls": allow_public_urls,
                 "allowed_hosts": allowed_hosts,
             },
         )

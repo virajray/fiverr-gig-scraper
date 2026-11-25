@@ -63,9 +63,11 @@ def validate_url_against_allowlist(
     raw_url: str,
     allowed_hosts: list[str],
     resolve_dns: bool = True,
+    allow_public_urls: bool = False,
 ) -> tuple[bool, str, str]:
     """
-    Validate URL syntax, scheme, host allowlist, and SSRF IP safety.
+    Validate URL syntax, scheme, host allowlist (unless allow_public_urls=True),
+    and SSRF IP safety.
 
     Returns (is_valid, normalized_url, error_message).
     """
@@ -77,7 +79,7 @@ def validate_url_against_allowlist(
     if parsed.scheme.lower() not in ("http", "https"):
         return False, "", "Only http:// and https:// URLs are supported."
 
-    if not parsed.hostname:
+    if parsed.hostname is None:
         return False, "", "URL is missing a valid hostname."
 
     if parsed.username or parsed.password:
@@ -85,7 +87,7 @@ def validate_url_against_allowlist(
 
     host = parsed.hostname.lower()
     normalized_allowlist = {h.strip().lower() for h in allowed_hosts if h.strip()}
-    if host not in normalized_allowlist:
+    if not allow_public_urls and "*" not in normalized_allowlist and host not in normalized_allowlist:
         return (
             False,
             "",
@@ -107,12 +109,24 @@ def validate_url_against_allowlist(
     return True, normalize_url(cleaned), ""
 
 
+NAT64_PREFIX = ipaddress.IPv6Network("64:ff9b::/96")
+
+
 def is_ip_disallowed(host_or_ip: str) -> bool:
     """Return True if host_or_ip is a literal private, loopback, link-local, or reserved IP."""
     try:
         ip_obj = ipaddress.ip_address(host_or_ip)
     except ValueError:
         return False
+
+    # Unwrap IPv4-mapped IPv6 (::ffff:0:0/96) and NAT64 (64:ff9b::/96) addresses
+    # so public IPv4 hosts on DNS64/NAT64 networks are not falsely blocked.
+    if isinstance(ip_obj, ipaddress.IPv6Address):
+        if ip_obj.ipv4_mapped is not None:
+            ip_obj = ip_obj.ipv4_mapped
+        elif ip_obj in NAT64_PREFIX:
+            ip_obj = ipaddress.IPv4Address(int(ip_obj) & 0xFFFFFFFF)
+
     return (
         ip_obj.is_private
         or ip_obj.is_loopback

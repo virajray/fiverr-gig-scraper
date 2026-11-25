@@ -85,6 +85,7 @@ def init_db(db_path: Path | str) -> None:
             "confirm_overwrite_edited": "1",
             "page_size": str(Config.DEFAULT_PAGE_SIZE),
             "request_timeout": str(Config.DEFAULT_REQUEST_TIMEOUT),
+            "allow_public_urls": "1",
             "allowed_hosts": json.dumps(Config.DEFAULT_ALLOWED_HOSTS),
         }
         for key, value in defaults.items():
@@ -136,6 +137,7 @@ def get_settings(db_path: Path | str) -> dict[str, Any]:
         "confirm_overwrite_edited": raw.get("confirm_overwrite_edited", "1") == "1",
         "page_size": max(5, min(200, int(raw.get("page_size", Config.DEFAULT_PAGE_SIZE)))),
         "request_timeout": max(2, min(60, int(raw.get("request_timeout", Config.DEFAULT_REQUEST_TIMEOUT)))),
+        "allow_public_urls": raw.get("allow_public_urls", "1") == "1",
         "allowed_hosts": [str(h).strip().lower() for h in allowed_hosts if str(h).strip()],
     }
 
