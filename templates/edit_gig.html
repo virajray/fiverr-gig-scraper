@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}{{ "New Gig" if is_new else "Edit Gig" }} - GigScope{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <a href="{{ url_for('gigs.list_gigs') if is_new else url_for('gigs.gig_details', gig_id=gig.id) }}" class="small text-decoration-none">
+    &larr; Back
+  </a>
+  <h1 class="h3 mt-1 mb-0">{{ "Create New Gig" if is_new else "Edit Gig Record" }}</h1>
+</div>
+
+<form
+  method="post"
+  action="{{ url_for('gigs.new_gig') if is_new else url_for('gigs.edit_gig', gig_id=gig.id) }}"
+  class="gs-card p-4"
+>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+
+  <h2 class="h5 mb-3">Core Details</h2>
+  <div class="row g-3 mb-4">
+    <div class="col-md-6">
+      <label class="form-label fw-semibold">Gig URL *</label>
+      <input type="url" name="gig_url" value="{{ gig.get('gig_url', '') }}" class="form-control" required />
+    </div>
+    <div class="col-md-6">
+      <label class="form-label fw-semibold">Gig Title *</label>
+      <input type="text" name="gig_title" value="{{ gig.get('gig_title', '') }}" class="form-control" required />
+    </div>
+    <div class="col-md-4">
+      <label class="form-label fw-semibold">Seller Username</label>
+      <input type="text" name="seller_username" value="{{ gig.get('seller_username', '') }}" class="form-control" />
+    </div>
+    <div class="col-md-4">
+      <label class="form-label fw-semibold">Industry</label>
+      <input type="text" name="industry" value="{{ gig.get('industry', '') }}" class="form-control" />
+    </div>
+    <div class="col-md-2">
+      <label class="form-label fw-semibold">Total Reviews</label>
+      <input type="number" name="total_reviews" value="{{ gig.get('total_reviews') if gig.get('total_reviews') is not none else '' }}" class="form-control" />
+    </div>
+    <div class="col-md-2">
+      <label class="form-label fw-semibold">Avg Rating</label>
+      <input type="number" step="0.01" name="average_rating" value="{{ gig.get('average_rating') if gig.get('average_rating') is not none else '' }}" class="form-control" />
+    </div>
+    <div class="col-12">
+      <label class="form-label fw-semibold">Gig Description</label>
+      <textarea name="gig_description" rows="5" class="form-control">{{ gig.get('gig_description', '') }}</textarea>
+    </div>
+  </div>
+
+  <h2 class="h5 mb-3">Packages</h2>
+  <div class="row g-3 mb-4">
+    {% for tier, label in [('basic', 'Basic'), ('standard', 'Standard'), ('premium', 'Premium')] %}
+      <div class="col-md-4">
+        <div class="border rounded p-3 h-100">
+          <h3 class="h6 text-uppercase text-muted mb-3">{{ label }}</h3>
+          <div class="row g-2">
+            <div class="col-7">
+              <label class="form-label small">Price</label>
+              <input type="number" step="0.01" name="{{ tier }}_price" value="{{ gig.get(tier ~ '_price') if gig.get(tier ~ '_price') is not none else '' }}" class="form-control form-control-sm" />
+            </div>
+            <div class="col-5">
+              <label class="form-label small">Currency</label>
+              <input type="text" name="{{ tier }}_currency" value="{{ gig.get(tier ~ '_currency', '') }}" class="form-control form-control-sm" placeholder="USD" />
+            </div>
+            <div class="col-12">
+              <label class="form-label small">Package Name</label>
+              <input type="text" name="{{ tier }}_name" value="{{ gig.get(tier ~ '_name', '') }}" class="form-control form-control-sm" />
+            </div>
+            <div class="col-12">
+              <label class="form-label small">Delivery</label>
+              <input type="text" name="{{ tier }}_delivery" value="{{ gig.get(tier ~ '_delivery', '') }}" class="form-control form-control-sm" placeholder="3 days" />
+            </div>
+            <div class="col-12">
+              <label class="form-label small">Description</label>
+              <textarea name="{{ tier }}_description" rows="3" class="form-control form-control-sm">{{ gig.get(tier ~ '_description', '') }}</textarea>
+            </div>
+            <div class="col-12">
+              <label class="form-label small">Features</label>
+              <textarea name="{{ tier }}_features" rows="2" class="form-control form-control-sm">{{ gig.get(tier ~ '_features', '') }}</textarea>
+            </div>
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  <h2 class="h5 mb-3">FAQs, Tags &amp; Media</h2>
+  <div class="row g-3 mb-4">
+    <div class="col-md-6">
+      <label class="form-label fw-semibold">FAQs</label>
+      <textarea name="faqs" rows="4" class="form-control" placeholder="Q1: ... / A1: ...">{{ gig.get('faqs', '') }}</textarea>
+    </div>
+    <div class="col-md-6">
+      <label class="form-label fw-semibold">Related Tags (comma-separated)</label>
+      <input type="text" name="related_tags" value="{{ gig.get('related_tags', '') }}" class="form-control mb-3" />
+
+      <label class="form-label fw-semibold">Gig Images (one URL or path per line)</label>
+      <textarea name="gig_images" rows="2" class="form-control font-monospace">{{ gig.get('gig_images', '') }}</textarea>
+    </div>
+  </div>
+
+  <input type="hidden" name="scraped_date" value="{{ gig.get('scraped_date', '') }}" />
+
+  <div class="d-flex justify-content-end gap-2">
+    <a href="{{ url_for('gigs.list_gigs') if is_new else url_for('gigs.gig_details', gig_id=gig.id) }}" class="btn btn-outline-secondary">Cancel</a>
+    <button type="submit" class="btn btn-accent">Save Gig</button>
+  </div>
+</form>
+{% endblock %}

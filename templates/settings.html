@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Settings - GigScope{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <h1 class="h3 mb-1">Settings</h1>
+  <p class="text-muted mb-0">Configure local directories, duplicate handling, and backups.</p>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="gs-card p-4">
+      <form method="post" action="{{ url_for('settings.settings_page') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+
+        <div class="mb-3">
+          <label class="form-label fw-semibold">Export Directory</label>
+          <input type="text" name="export_dir" value="{{ settings.export_dir }}" class="form-control" required />
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label fw-semibold">Optional Image Download Directory</label>
+          <input type="text" name="image_download_dir" value="{{ settings.image_download_dir }}" class="form-control" />
+        </div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">Duplicate Handling</label>
+            <select name="duplicate_policy" class="form-select">
+              <option value="skip" {% if settings.duplicate_policy == 'skip' %}selected{% endif %}>Skip duplicates (default)</option>
+              <option value="update" {% if settings.duplicate_policy == 'update' %}selected{% endif %}>Update existing</option>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">Page Size</label>
+            <input type="number" min="5" max="200" name="page_size" value="{{ settings.page_size }}" class="form-control" />
+          </div>
+          <div class="col-md-4">
+            <label class="form-label fw-semibold">Request Timeout (s)</label>
+            <input type="number" min="2" max="60" name="request_timeout" value="{{ settings.request_timeout }}" class="form-control" />
+          </div>
+        </div>
+
+        <div class="form-check mb-3">
+          <input
+            class="form-check-input"
+            type="checkbox"
+            name="confirm_overwrite_edited"
+            value="1"
+            id="confirmOverwrite"
+            {% if settings.confirm_overwrite_edited %}checked{% endif %}
+          />
+          <label class="form-check-label small" for="confirmOverwrite">
+            Require confirmation before overwriting manually edited records
+          </label>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label fw-semibold">Authorized Source Allowlist (one host per line)</label>
+          <textarea name="allowed_hosts" rows="3" class="form-control font-monospace">{{ settings.allowed_hosts|join('\n') }}</textarea>
+          <div class="form-text">
+            Only explicitly authorized hosts are permitted. <code>sample.gigscope.local</code> is always included for local testing.
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-accent">Save Settings</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="gs-card p-4">
+      <h2 class="h5 mb-2">SQLite Backups</h2>
+      <p class="small text-muted">
+        Create a dated copy of <code>gigscope.db</code>. Old backups are preserved automatically.
+      </p>
+      <form method="post" action="{{ url_for('settings.manual_backup') }}" class="mb-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <button type="submit" class="btn btn-outline-primary btn-sm">
+          <i class="bi bi-shield-check me-1"></i> Create Backup Now
+        </button>
+      </form>
+      {% if backups %}
+        <div class="small fw-semibold mb-1">Recent Backups</div>
+        <ul class="list-group list-group-flush small font-monospace">
+          {% for name in backups %}
+            <li class="list-group-item px-0 py-1">{{ name }}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="small text-muted mb-0">No backups created yet.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

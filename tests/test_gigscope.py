@@ -1,0 +1,327 @@
+"""Comprehensive test suite for GigScope V1 (Section 9 & 11)."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import openpyxl
+import pytest
+import requests
+
+from app import create_app
+from database.db import (
+    GIG_COLUMNS,
+    get_gig_by_url,
+    insert_gig,
+    query_gigs,
+    update_settings,
+)
+from export.excel_export import export_gigs_to_excel
+from scraper.collector import AuthorizedHttpSourceAdapter, CollectionError
+from scraper.processor import normalize_gig_record, normalize_url, validate_url_against_allowlist
+
+
+@pytest.fixture()
+def app_ctx(tmp_path: Path):
+    """Create an isolated GigScope app instance for each test."""
+    db_path = tmp_path / "instance" / "test_gigscope.db"
+    export_dir = tmp_path / "output"
+    backup_dir = tmp_path / "backups"
+    image_dir = tmp_path / "images"
+
+    app = create_app(
+        {
+            "TESTING": True,
+            "DATABASE_PATH": db_path,
+            "EXPORT_DIR": export_dir,
+            "BACKUP_DIR": backup_dir,
+            "IMAGE_DOWNLOAD_DIR": image_dir,
+            "SECRET_KEY": "test-secret-key",
+        }
+    )
+    yield app, tmp_path
+
+
+@pytest.fixture()
+def client(app_ctx):
+    app, _ = app_ctx
+    return app.test_client()
+
+
+def _get_csrf(client, url: str = "/") -> str:
+    resp = client.get(url)
+    assert resp.status_code == 200
+    match = re.search(r'name="csrf_token"\s+value="([^"]+)"', resp.get_data(as_text=True))
+    if match:
+        return match.group(1)
+    # Fallback: fetch from /collection which always renders a form with csrf_token
+    resp = client.get("/collection")
+    match = re.search(r'name="csrf_token"\s+value="([^"]+)"', resp.get_data(as_text=True))
+    assert match is not None
+    return match.group(1)
+
+
+def test_csrf_protection_enforced(client):
+    resp = client.post("/gigs/seed-sample", data={})
+    assert resp.status_code == 403
+
+
+def test_submit_one_valid_url_and_restart_persistence(tmp_path: Path):
+    db_path = tmp_path / "instance" / "persist.db"
+    export_dir = tmp_path / "output"
+    backup_dir = tmp_path / "backups"
+
+    app1 = create_app(
+        {
+            "TESTING": True,
+            "DATABASE_PATH": db_path,
+            "EXPORT_DIR": export_dir,
+            "BACKUP_DIR": backup_dir,
+            "SECRET_KEY": "k1",
+        }
+    )
+    c1 = app1.test_client()
+    token = _get_csrf(c1, "/collection")
+    resp = c1.post(
+        "/collection",
+        data={
+            "csrf_token": token,
+            "urls": "https://sample.gigscope.local/gigs/flask-web-app-development",
+        },
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    app1.extensions["collection_manager"].wait_for_completion()
+
+    status = app1.extensions["collection_manager"].get_status()
+    assert status["successful"] == 1
+    assert status["failed"] == 0
+
+    # Simulate app restart with a fresh create_app pointing to the same SQLite file
+    app2 = create_app(
+        {
+            "TESTING": True,
+            "DATABASE_PATH": db_path,
+            "EXPORT_DIR": export_dir,
+            "BACKUP_DIR": backup_dir,
+            "SECRET_KEY": "k2",
+        }
+    )
+    records = query_gigs(db_path)["items"]
+    assert len(records) == 1
+    assert "Flask" in records[0]["gig_title"]
+    c2 = app2.test_client()
+    dash_html = c2.get("/").get_data(as_text=True)
+    assert "1" in dash_html
+
+
+def test_submit_multiple_and_duplicate_urls(app_ctx, client):
+    app, _ = app_ctx
+    token = _get_csrf(client, "/collection")
+    urls = "\n".join(
+        [
+            "https://sample.gigscope.local/gigs/flask-web-app-development",
+            "https://sample.gigscope.local/gigs/flask-web-app-development/?utm_source=test",
+            "https://sample.gigscope.local/gigs/technical-seo-audit-report",
+        ]
+    )
+    client.post("/collection", data={"csrf_token": token, "urls": urls})
+    manager = app.extensions["collection_manager"]
+    manager.wait_for_completion()
+    status = manager.get_status()
+    assert status["total"] == 3
+    assert status["successful"] == 2
+    assert status["duplicates"] == 1
+    assert query_gigs(app.config["DATABASE_PATH"])["total"] == 2
+
+
+def test_missing_fields_and_long_text_preserved(app_ctx, client):
+    app, _ = app_ctx
+    token = _get_csrf(client, "/collection")
+    client.post(
+        "/collection",
+        data={
+            "csrf_token": token,
+            "urls": "https://sample.gigscope.local/gigs/minimal-brand-identity-kit",
+        },
+    )
+    app.extensions["collection_manager"].wait_for_completion()
+    rec = get_gig_by_url(
+        app.config["DATABASE_PATH"],
+        "https://sample.gigscope.local/gigs/minimal-brand-identity-kit",
+    )
+    assert rec is not None
+    # Industry is not inferred when blank
+    assert rec["industry"] == ""
+    assert rec["standard_price"] is None
+    assert rec["premium_name"] == ""
+
+    # Long description and multiple FAQs preserved without truncation
+    long_desc = ("Paragraph line.\n\n- Bullet item\n" * 80).strip()
+    long_faqs = "\n".join([f"Q{i}: Question {i}? / A{i}: Answer {i}." for i in range(1, 15)])
+    gig_id = insert_gig(
+        app.config["DATABASE_PATH"],
+        normalize_gig_record(
+            {
+                "gig_url": "https://sample.gigscope.local/gigs/long-text-test",
+                "gig_title": "Long Text Gig",
+                "gig_description": long_desc,
+                "faqs": long_faqs,
+            }
+        ),
+    )
+    loaded = query_gigs(app.config["DATABASE_PATH"], selected_ids=[gig_id])["items"][0]
+    assert len(loaded["gig_description"]) == len(long_desc)
+    assert "Q14: Question 14?" in loaded["faqs"]
+
+
+def test_disallowed_hosts_and_ssrf_rejected_before_outbound_request(monkeypatch):
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("Outbound HTTP request must not be made for disallowed hosts")
+
+    monkeypatch.setattr(requests, "get", fail_if_called)
+
+    allowlist = ["sample.gigscope.local", "authorized.example.org"]
+
+    ok, _, err = validate_url_against_allowlist("https://www.fiverr.com/user/gig", allowlist)
+    assert not ok
+    assert "allowlist" in err
+
+    ok, _, err = validate_url_against_allowlist("http://127.0.0.1:8080/admin", allowlist + ["127.0.0.1"])
+    assert not ok
+    assert "restricted/private IP" in err
+
+    ok, _, err = validate_url_against_allowlist("ftp://authorized.example.org/file", allowlist)
+    assert not ok
+    assert "http://" in err
+
+
+def test_source_timeout_reported_without_crashing(app_ctx, client, monkeypatch):
+    app, _ = app_ctx
+    update_settings(
+        app.config["DATABASE_PATH"],
+        {"allowed_hosts": ["sample.gigscope.local", "authorized.example.org"]},
+    )
+
+    def mock_validate(raw_url, allowed_hosts, resolve_dns=True):
+        return True, normalize_url(raw_url), ""
+
+    def mock_get(*args, **kwargs):
+        raise requests.Timeout("Simulated read timeout")
+
+    monkeypatch.setattr("scraper.collector.validate_url_against_allowlist", mock_validate)
+    monkeypatch.setattr("scraper.collector.requests.get", mock_get)
+
+    token = _get_csrf(client, "/collection")
+    client.post(
+        "/collection",
+        data={
+            "csrf_token": token,
+            "urls": "https://authorized.example.org/gigs/123",
+        },
+    )
+    app.extensions["collection_manager"].wait_for_completion()
+    status = app.extensions["collection_manager"].get_status()
+    assert status["failed"] == 1
+    assert "timeout" in status["items"][0]["message"].lower()
+    # App remains usable
+    assert client.get("/").status_code == 200
+
+
+def test_edit_delete_and_bulk_delete_with_backup(app_ctx, client):
+    app, _ = app_ctx
+    token = _get_csrf(client, "/gigs")
+    client.post("/gigs/seed-sample", data={"csrf_token": token})
+    gigs = query_gigs(app.config["DATABASE_PATH"])["items"]
+    assert len(gigs) == 3
+
+    target = gigs[0]
+    resp = client.post(
+        f"/gigs/{target['id']}/edit",
+        data={
+            "csrf_token": token,
+            "gig_url": target["gig_url"],
+            "gig_title": "Edited Gig Title",
+            "seller_username": target["seller_username"],
+            "industry": "Edited Industry",
+            "gig_description": target["gig_description"],
+        },
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert "Edited Gig Title" in resp.get_data(as_text=True)
+
+    # Single delete
+    resp = client.post(
+        f"/gigs/{target['id']}/delete",
+        data={"csrf_token": token},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert query_gigs(app.config["DATABASE_PATH"])["total"] == 2
+
+    # Bulk delete creates backup first
+    remaining_ids = [str(g["id"]) for g in query_gigs(app.config["DATABASE_PATH"])["items"]]
+    resp = client.post(
+        "/gigs/bulk-delete",
+        data={"csrf_token": token, "selected_ids": remaining_ids},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert query_gigs(app.config["DATABASE_PATH"])["total"] == 0
+    backups = list(app.config["BACKUP_DIR"].glob("gigscope_backup_*.db"))
+    assert len(backups) >= 1
+
+
+def test_excel_export_all_filtered_and_selected(app_ctx, client):
+    app, tmp_path = app_ctx
+    token = _get_csrf(client, "/gigs")
+    client.post("/gigs/seed-sample", data={"csrf_token": token})
+
+    all_gigs = query_gigs(app.config["DATABASE_PATH"])["items"]
+    assert len(all_gigs) == 3
+
+    xlsx_path = export_gigs_to_excel(all_gigs, tmp_path / "output", "all.xlsx")
+    wb = openpyxl.load_workbook(xlsx_path)
+    assert wb.sheetnames == ["Gigs"]
+    ws = wb["Gigs"]
+    assert ws.max_column == 29
+    assert ws.max_row == 4  # 1 header + 3 data rows
+    assert ws.freeze_panes == "A2"
+    assert ws.auto_filter.ref == "A1:AC4"
+    headers = [ws.cell(row=1, column=i).value for i in range(1, 30)]
+    assert headers == [label for _, label in GIG_COLUMNS]
+    # Numeric price check
+    assert isinstance(ws.cell(row=2, column=6).value, (int, float))
+
+    # Filtered download via route
+    resp = client.post(
+        "/export/download",
+        data={
+            "csrf_token": token,
+            "scope": "filtered",
+            "industry": "Digital Marketing",
+        },
+    )
+    assert resp.status_code == 200
+    filtered_file = tmp_path / "filtered.xlsx"
+    filtered_file.write_bytes(resp.data)
+    wb_filtered = openpyxl.load_workbook(filtered_file)
+    assert wb_filtered["Gigs"].max_row == 2  # 1 header + 1 matching row
+
+    # Selected download via route
+    selected_id = str(all_gigs[0]["id"])
+    resp_sel = client.post(
+        "/export/download",
+        data={
+            "csrf_token": token,
+            "scope": "selected",
+            "selected_ids_csv": selected_id,
+        },
+    )
+    assert resp_sel.status_code == 200
+    sel_file = tmp_path / "selected.xlsx"
+    sel_file.write_bytes(resp_sel.data)
+    wb_sel = openpyxl.load_workbook(sel_file)
+    assert wb_sel["Gigs"].max_row == 2

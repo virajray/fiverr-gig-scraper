@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% block title %}Gig Database - GigScope{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+  <div>
+    <h1 class="h3 mb-1">Gig Database</h1>
+    <p class="text-muted mb-0">{{ total }} record(s) matching current criteria.</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <form method="post" action="{{ url_for('gigs.seed_sample_gigs') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+      <button type="submit" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-database-add me-1"></i> Load Sample Data
+      </button>
+    </form>
+    <a href="{{ url_for('gigs.new_gig') }}" class="btn btn-accent btn-sm">
+      <i class="bi bi-plus-lg me-1"></i> New Gig
+    </a>
+  </div>
+</div>
+
+<div class="gs-card p-3 mb-4">
+  <form method="get" action="{{ url_for('gigs.list_gigs') }}" class="row g-2 align-items-end">
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Search</label>
+      <input
+        type="text"
+        name="q"
+        value="{{ filters.q }}"
+        class="form-control form-control-sm"
+        placeholder="Title, seller, or URL"
+      />
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">Industry</label>
+      <select name="industry" class="form-select form-select-sm">
+        <option value="">All industries</option>
+        {% for ind in industries %}
+          <option value="{{ ind }}" {% if filters.industry == ind %}selected{% endif %}>{{ ind }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">From Date</label>
+      <input type="date" name="date_from" value="{{ filters.date_from }}" class="form-control form-control-sm" />
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">To Date</label>
+      <input type="date" name="date_to" value="{{ filters.date_to }}" class="form-control form-control-sm" />
+    </div>
+    <div class="col-md-1">
+      <label class="form-label small fw-semibold">Min $</label>
+      <input type="number" step="0.01" name="min_price" value="{{ filters.min_price }}" class="form-control form-control-sm" />
+    </div>
+    <div class="col-md-1">
+      <label class="form-label small fw-semibold">Max $</label>
+      <input type="number" step="0.01" name="max_price" value="{{ filters.max_price }}" class="form-control form-control-sm" />
+    </div>
+    <div class="col-md-1 d-flex gap-1">
+      <button type="submit" class="btn btn-primary btn-sm w-100">Filter</button>
+    </div>
+
+    <div class="col-12 d-flex flex-wrap justify-content-between align-items-center pt-2 border-top mt-2 gap-2">
+      <div class="d-flex align-items-center gap-2">
+        <label class="small text-muted mb-0">Sort by:</label>
+        <select name="sort_by" class="form-select form-select-sm w-auto">
+          <option value="created" {% if sort_by == 'created' %}selected{% endif %}>Recently Added</option>
+          <option value="title" {% if sort_by == 'title' %}selected{% endif %}>Title</option>
+          <option value="date" {% if sort_by == 'date' %}selected{% endif %}>Scraped Date</option>
+          <option value="reviews" {% if sort_by == 'reviews' %}selected{% endif %}>Review Count</option>
+          <option value="price" {% if sort_by == 'price' %}selected{% endif %}>Basic Price</option>
+        </select>
+        <select name="sort_dir" class="form-select form-select-sm w-auto">
+          <option value="desc" {% if sort_dir == 'desc' %}selected{% endif %}>Desc</option>
+          <option value="asc" {% if sort_dir == 'asc' %}selected{% endif %}>Asc</option>
+        </select>
+        <button type="submit" class="btn btn-outline-secondary btn-sm">Apply</button>
+        <a href="{{ url_for('gigs.list_gigs') }}" class="btn btn-link btn-sm text-decoration-none">Reset</a>
+      </div>
+
+      <a
+        href="{{ url_for('gigs.export_page', q=filters.q, industry=filters.industry, date_from=filters.date_from, date_to=filters.date_to, min_price=filters.min_price, max_price=filters.max_price) }}"
+        class="btn btn-outline-success btn-sm"
+      >
+        <i class="bi bi-file-earmark-spreadsheet me-1"></i> Export Filtered ({{ total }})
+      </a>
+    </div>
+  </form>
+</div>
+
+<form
+  id="bulk-export-form"
+  method="post"
+  action="{{ url_for('gigs.export_download') }}"
+  class="d-none"
+>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+  <input type="hidden" name="scope" value="selected" />
+  <input type="hidden" name="selected_ids_csv" id="bulk-export-ids-csv" value="" />
+</form>
+
+<form
+  method="post"
+  action="{{ url_for('gigs.bulk_delete') }}"
+  data-confirm="Delete all selected gigs? A database backup will be created first."
+>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+
+  <div class="gs-card p-3">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <div class="small text-muted">
+        <strong id="selected-count">0</strong> selected
+      </div>
+      <div class="d-flex gap-2">
+        <button type="button" id="bulk-export-btn" class="btn btn-outline-success btn-sm" disabled>
+          <i class="bi bi-download me-1"></i> Export Selected
+        </button>
+        <button type="submit" id="bulk-delete-btn" class="btn btn-outline-danger btn-sm" disabled>
+          <i class="bi bi-trash me-1"></i> Delete Selected
+        </button>
+      </div>
+    </div>
+
+    {% if gigs %}
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th style="width: 36px;">
+                <input type="checkbox" id="select-all-gigs" class="form-check-input" />
+              </th>
+              <th>Gig Title</th>
+              <th>Seller</th>
+              <th>Industry</th>
+              <th>Basic Price</th>
+              <th>Reviews / Rating</th>
+              <th>Scraped Date</th>
+              <th class="text-end">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for g in gigs %}
+              <tr>
+                <td>
+                  <input type="checkbox" name="selected_ids" value="{{ g.id }}" class="form-check-input gig-row-check" />
+                </td>
+                <td>
+                  <a href="{{ url_for('gigs.gig_details', gig_id=g.id) }}" class="fw-semibold text-decoration-none">
+                    {{ g.gig_title or "(Untitled)" }}
+                  </a>
+                  <div class="small text-muted text-truncate" style="max-width: 320px;">
+                    {{ g.gig_url }}
+                  </div>
+                </td>
+                <td>{{ g.seller_username or "—" }}</td>
+                <td>{{ g.industry or "—" }}</td>
+                <td>
+                  {% if g.basic_price is not none %}
+                    {{ g.basic_currency }} {{ "%.2f"|format(g.basic_price) }}
+                  {% else %}
+                    —
+                  {% endif %}
+                </td>
+                <td class="small">
+                  {% if g.total_reviews is not none %}{{ g.total_reviews }} reviews{% else %}—{% endif %}
+                  {% if g.average_rating is not none %} &middot; {{ g.average_rating }}★{% endif %}
+                </td>
+                <td class="small text-muted">{{ g.scraped_date }}</td>
+                <td class="text-end text-nowrap">
+                  <a href="{{ url_for('gigs.gig_details', gig_id=g.id) }}" class="btn btn-outline-secondary btn-sm">View</a>
+                  <a href="{{ url_for('gigs.edit_gig', gig_id=g.id) }}" class="btn btn-outline-primary btn-sm">Edit</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="text-muted mb-0">No gigs found. Try clearing filters, loading sample data, or starting a collection.</p>
+    {% endif %}
+  </div>
+</form>
+
+{% if total_pages > 1 %}
+  <nav class="mt-3" aria-label="Gig pagination">
+    <ul class="pagination pagination-sm justify-content-center">
+      {% for p in range(1, total_pages + 1) %}
+        <li class="page-item {% if p == page %}active{% endif %}">
+          <a
+            class="page-link"
+            href="{{ url_for('gigs.list_gigs', page=p, q=filters.q, industry=filters.industry, date_from=filters.date_from, date_to=filters.date_to, min_price=filters.min_price, max_price=filters.max_price, sort_by=sort_by, sort_dir=sort_dir) }}"
+          >
+            {{ p }}
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  </nav>
+{% endif %}
+{% endblock %}

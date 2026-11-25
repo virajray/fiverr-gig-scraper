@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Excel Export - GigScope{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <h1 class="h3 mb-1">Excel Export</h1>
+  <p class="text-muted mb-0">
+    Export records to a single formatted <code>.xlsx</code> worksheet (29 documented columns, one row per gig).
+  </p>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="gs-card p-4">
+      <form method="post" action="{{ url_for('gigs.export_download') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+
+        <div class="mb-3">
+          <label class="form-label fw-semibold">Export Scope</label>
+          <div class="form-check">
+            <input class="form-check-input" type="radio" name="scope" id="scopeAll" value="all" checked />
+            <label class="form-check-label" for="scopeAll">
+              All stored gigs ({{ all_count }})
+            </label>
+          </div>
+          <div class="form-check">
+            <input
+              class="form-check-input"
+              type="radio"
+              name="scope"
+              id="scopeFiltered"
+              value="filtered"
+              {% if filters.q or filters.industry or filters.date_from or filters.date_to or filters.min_price or filters.max_price %}checked{% endif %}
+            />
+            <label class="form-check-label" for="scopeFiltered">
+              Filtered gigs ({{ filtered_count }} matching current filters)
+            </label>
+          </div>
+          {% if selected_ids %}
+            <div class="form-check">
+              <input class="form-check-input" type="radio" name="scope" id="scopeSelected" value="selected" checked />
+              <label class="form-check-label" for="scopeSelected">
+                Selected gigs ({{ selected_ids|length }})
+              </label>
+              <input type="hidden" name="selected_ids_csv" value="{{ selected_ids|join(',') }}" />
+            </div>
+          {% endif %}
+        </div>
+
+        <div class="border rounded p-3 bg-light mb-3">
+          <div class="small fw-semibold mb-2">Optional Filter Criteria (for Filtered scope)</div>
+          <div class="row g-2">
+            <div class="col-md-6">
+              <input type="text" name="q" value="{{ filters.q }}" class="form-control form-control-sm" placeholder="Search title, seller, URL" />
+            </div>
+            <div class="col-md-6">
+              <select name="industry" class="form-select form-select-sm">
+                <option value="">All industries</option>
+                {% for ind in industries %}
+                  <option value="{{ ind }}" {% if filters.industry == ind %}selected{% endif %}>{{ ind }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-3">
+              <input type="date" name="date_from" value="{{ filters.date_from }}" class="form-control form-control-sm" />
+            </div>
+            <div class="col-md-3">
+              <input type="date" name="date_to" value="{{ filters.date_to }}" class="form-control form-control-sm" />
+            </div>
+            <div class="col-md-3">
+              <input type="number" step="0.01" name="min_price" value="{{ filters.min_price }}" class="form-control form-control-sm" placeholder="Min $" />
+            </div>
+            <div class="col-md-3">
+              <input type="number" step="0.01" name="max_price" value="{{ filters.max_price }}" class="form-control form-control-sm" placeholder="Max $" />
+            </div>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-accent">
+          <i class="bi bi-file-earmark-excel me-1"></i> Generate &amp; Download .xlsx
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="gs-card p-4">
+      <h2 class="h6 text-uppercase text-muted mb-2">Workbook Format</h2>
+      <ul class="small text-muted mb-0 ps-3">
+        <li>Single worksheet named <code>Gigs</code></li>
+        <li>29 stable column headers in row 1</li>
+        <li>Frozen header row with AutoFilter enabled</li>
+        <li>Wrapped text for long descriptions, FAQs, and features</li>
+        <li>Numeric prices and separate currency columns</li>
+        <li>Clickable <code>Gig_URL</code> hyperlinks</li>
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}

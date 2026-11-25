@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% block title %}New Collection - GigScope{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+  <div>
+    <h1 class="h3 mb-1">New Collection</h1>
+    <p class="text-muted mb-0">
+      Submit one or more URLs from an authorized source (one URL per line).
+    </p>
+  </div>
+  <button type="button" id="fill-sample-urls" class="btn btn-outline-secondary btn-sm">
+    <i class="bi bi-magic me-1"></i> Insert Sample URLs
+  </button>
+</div>
+
+<div class="gs-card p-4 mb-4">
+  <form method="post" action="{{ url_for('collection.collection_page') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <div class="d-flex justify-content-between align-items-center mb-2">
+      <label for="urls-input" class="form-label fw-semibold mb-0">Source URLs</label>
+      <span id="url-line-count" class="badge bg-light text-dark border">0 URLs</span>
+    </div>
+    <textarea
+      id="urls-input"
+      name="urls"
+      rows="6"
+      class="form-control font-monospace mb-3"
+      placeholder="https://sample.gigscope.local/gigs/flask-web-app-development"
+      {% if job_status.active %}disabled{% endif %}
+    ></textarea>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+      <div class="small text-muted">
+        <strong>Allowed hosts:</strong> {{ allowed_hosts|join(", ") }}
+        &middot; <strong>Duplicate policy:</strong> {{ duplicate_policy }}
+      </div>
+      <div class="d-flex align-items-center gap-3">
+        {% if duplicate_policy == 'update' %}
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="allow_overwrite_edited" value="1" id="allowOverwrite" />
+            <label class="form-check-label small" for="allowOverwrite">
+              Confirm overwrite of manually edited records
+            </label>
+          </div>
+        {% endif %}
+        <button type="submit" class="btn btn-accent" {% if job_status.active %}disabled{% endif %}>
+          <i class="bi bi-play-fill me-1"></i> Start Collection
+        </button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<div
+  id="collection-progress-root"
+  class="gs-card p-4"
+  data-active="{{ 'true' if job_status.active else 'false' }}"
+>
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="h5 mb-0">
+      Job Status:
+      <span class="badge bg-secondary text-uppercase">{{ job_status.status }}</span>
+    </h2>
+    {% if not job_status.active and job_status.failed > 0 %}
+      <form method="post" action="{{ url_for('collection.retry_failed') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <button type="submit" class="btn btn-outline-warning btn-sm">
+          <i class="bi bi-arrow-repeat me-1"></i> Retry Failed ({{ job_status.failed }})
+        </button>
+      </form>
+    {% endif %}
+  </div>
+
+  {% set pct = ((job_status.processed / job_status.total) * 100)|round|int if job_status.total else 0 %}
+  <div class="progress mb-3" style="height: 20px;">
+    <div
+      id="collection-progress-bar"
+      class="progress-bar bg-success"
+      role="progressbar"
+      style="width: {{ pct }}%;"
+    >
+      {{ pct }}%
+    </div>
+  </div>
+
+  <div class="row g-2 text-center mb-4">
+    <div class="col-4 col-md-2">
+      <div class="border rounded p-2">
+        <div class="small text-muted">Total</div>
+        <div id="stat-total" class="fw-bold">{{ job_status.total }}</div>
+      </div>
+    </div>
+    <div class="col-4 col-md-2">
+      <div class="border rounded p-2">
+        <div class="small text-muted">Processed</div>
+        <div id="stat-processed" class="fw-bold">{{ job_status.processed }}</div>
+      </div>
+    </div>
+    <div class="col-4 col-md-2">
+      <div class="border rounded p-2">
+        <div class="small text-muted">Successful</div>
+        <div id="stat-successful" class="fw-bold text-success">{{ job_status.successful }}</div>
+      </div>
+    </div>
+    <div class="col-4 col-md-2">
+      <div class="border rounded p-2">
+        <div class="small text-muted">Duplicates</div>
+        <div id="stat-duplicates" class="fw-bold text-warning">{{ job_status.duplicates }}</div>
+      </div>
+    </div>
+    <div class="col-4 col-md-2">
+      <div class="border rounded p-2">
+        <div class="small text-muted">Failed</div>
+        <div id="stat-failed" class="fw-bold text-danger">{{ job_status.failed }}</div>
+      </div>
+    </div>
+    <div class="col-4 col-md-2">
+      <div class="border rounded p-2">
+        <div class="small text-muted">Remaining</div>
+        <div id="stat-remaining" class="fw-bold">{{ job_status.remaining }}</div>
+      </div>
+    </div>
+  </div>
+
+  {% if job_status['items'] %}
+    <div class="table-responsive">
+      <table class="table table-sm align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>#</th>
+            <th>URL</th>
+            <th>Status</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in job_status['items'] %}
+            <tr>
+              <td>{{ loop.index }}</td>
+              <td class="font-monospace small text-break">{{ item.raw_url }}</td>
+              <td>
+                {% set badge = {
+                  'pending': 'secondary',
+                  'processing': 'info',
+                  'completed': 'success',
+                  'updated': 'success',
+                  'duplicate': 'warning',
+                  'failed': 'danger'
+                }.get(item.status, 'secondary') %}
+                <span class="badge bg-{{ badge }}">{{ item.status }}</span>
+              </td>
+              <td class="small">
+                {{ item.message }}
+                {% if item.gig_id %}
+                  <a href="{{ url_for('gigs.gig_details', gig_id=item.gig_id) }}" class="ms-2">View</a>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="text-muted mb-0">No active or recent URL results to display.</p>
+  {% endif %}
+</div>
+{% endblock %}

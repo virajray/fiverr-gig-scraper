@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - GigScope{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+  <div>
+    <h1 class="h3 mb-1">Dashboard</h1>
+    <p class="text-muted mb-0">Local gig research storage and collection overview.</p>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('collection.collection_page') }}" class="btn btn-accent">
+      <i class="bi bi-plus-circle me-1"></i> New Collection
+    </a>
+    <a href="{{ url_for('gigs.list_gigs') }}" class="btn btn-outline-secondary">
+      <i class="bi bi-table me-1"></i> Gig Database
+    </a>
+    <a href="{{ url_for('gigs.export_page') }}" class="btn btn-outline-secondary">
+      <i class="bi bi-download me-1"></i> Excel Export
+    </a>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-lg-3">
+    <div class="gs-card p-3 h-100">
+      <div class="gs-stat-label">Total Stored Gigs</div>
+      <div class="gs-stat-value mt-1">{{ stats.total_gigs }}</div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-lg-3">
+    <div class="gs-card p-3 h-100">
+      <div class="gs-stat-label">Successful Collections</div>
+      <div class="gs-stat-value mt-1 text-success">{{ stats.total_success }}</div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-lg-3">
+    <div class="gs-card p-3 h-100">
+      <div class="gs-stat-label">Failed URLs</div>
+      <div class="gs-stat-value mt-1 text-danger">{{ stats.total_failed }}</div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-lg-3">
+    <div class="gs-card p-3 h-100">
+      <div class="gs-stat-label">Last Activity</div>
+      <div class="mt-2 fw-semibold">
+        {{ stats.last_activity or "No runs yet" }}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="gs-card p-3 mb-4">
+  <h2 class="h6 text-uppercase text-muted mb-2">Latest Collection Outcome</h2>
+  {% if stats.latest_run %}
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div>
+        <span class="badge bg-secondary text-uppercase me-2">{{ stats.latest_run.status }}</span>
+        <span>{{ stats.latest_run.outcome_summary or "In progress..." }}</span>
+      </div>
+      <span class="small text-muted">Started: {{ stats.latest_run.started_at }}</span>
+    </div>
+  {% else %}
+    <p class="text-muted mb-0">No collection jobs have been run yet. Start from <strong>New Collection</strong> or load sample records in <strong>Gig Database</strong>.</p>
+  {% endif %}
+</div>
+
+<div class="gs-card p-3">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="h5 mb-0">Recent Additions</h2>
+    <a href="{{ url_for('gigs.list_gigs') }}" class="small text-decoration-none">View all &rarr;</a>
+  </div>
+  {% if stats.recent_gigs %}
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>Gig Title</th>
+            <th>Seller</th>
+            <th>Industry</th>
+            <th>Basic Price</th>
+            <th>Scraped Date</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for g in stats.recent_gigs %}
+            <tr>
+              <td>
+                <a href="{{ url_for('gigs.gig_details', gig_id=g.id) }}" class="fw-medium text-decoration-none">
+                  {{ g.gig_title or "(Untitled)" }}
+                </a>
+              </td>
+              <td>{{ g.seller_username or "—" }}</td>
+              <td>{{ g.industry or "—" }}</td>
+              <td>
+                {% if g.basic_price is not none %}
+                  {{ g.basic_currency }} {{ "%.2f"|format(g.basic_price) }}
+                {% else %}
+                  —
+                {% endif %}
+              </td>
+              <td class="small text-muted">{{ g.scraped_date }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="text-muted mb-0">No gig records stored yet.</p>
+  {% endif %}
+</div>
+{% endblock %}
