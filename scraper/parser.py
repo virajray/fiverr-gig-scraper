@@ -17,6 +17,34 @@ def _extract_meta(soup: BeautifulSoup, attr_name: str, attr_val: str) -> str:
     return ""
 
 
+def _extract_description_wrapper(soup: BeautifulSoup) -> str:
+    """Extract full text from a .description-wrapper or #description-wrapper element."""
+    wrapper = soup.find(class_="description-wrapper") or soup.find(
+        id="description-wrapper"
+    )
+    if wrapper is None:
+        return ""
+
+    blocks: list[str] = []
+    for child in wrapper.find_all(["p", "li", "h2", "h3", "h4", "div"], recursive=True):
+        # Skip container divs that wrap other block elements to avoid duplication.
+        if child.name == "div" and child.find(["p", "li", "h2", "h3", "h4", "div"]):
+            continue
+        text = child.get_text(" ", strip=True)
+        if not text:
+            continue
+        if child.name == "li" and not text.startswith(("-", "*", "•")):
+            text = f"- {text}"
+        blocks.append(text)
+
+    if blocks:
+        return "\n\n".join(blocks)
+
+    for br in wrapper.find_all("br"):
+        br.replace_with("\n")
+    return wrapper.get_text("\n", strip=True)
+
+
 def parse_authorized_html(html: str, source_url: str) -> dict[str, Any]:
     """
     Parse an HTML page into a normalized 29-field gig record.
@@ -131,6 +159,10 @@ def parse_authorized_html(html: str, source_url: str) -> dict[str, Any]:
         raw["faqs"] = faq_pairs
 
     # 3. OpenGraph / Meta / Semantic HTML fallbacks
+    wrapper_desc = _extract_description_wrapper(soup)
+    if wrapper_desc:
+        raw["gig_description"] = wrapper_desc
+
     if not raw.get("gig_title"):
         raw["gig_title"] = (
             _extract_meta(soup, "property", "og:title")

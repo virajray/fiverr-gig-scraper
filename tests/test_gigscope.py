@@ -405,3 +405,33 @@ def test_live_public_url_html_jsonld_parsing(app_ctx, client, monkeypatch):
     assert rec["total_reviews"] == 31
     assert rec["average_rating"] == 4.9
     assert "https://cdn.example.org/thumb.png" in rec["gig_images"]
+
+
+def test_description_wrapper_extraction_preserves_paragraphs_and_bullets():
+    from scraper.parser import parse_authorized_html
+
+    html = """
+    <html>
+      <head>
+        <title>Sample Service</title>
+        <meta name="description" content="Short truncated meta summary" />
+      </head>
+      <body>
+        <h1>Social Media Management</h1>
+        <div class="description-wrapper">
+          <p>First paragraph with full details.</p>
+          <ul>
+            <li>Daily posting</li>
+            <li>Hashtag research</li>
+          </ul>
+          <p>Second paragraph closing note.</p>
+        </div>
+      </body>
+    </html>
+    """
+    rec = parse_authorized_html(html, "https://public.example.org/gig")
+    assert "First paragraph with full details." in rec["gig_description"]
+    assert "- Daily posting" in rec["gig_description"]
+    assert "- Hashtag research" in rec["gig_description"]
+    assert "Second paragraph closing note." in rec["gig_description"]
+    assert "Short truncated meta summary" not in rec["gig_description"]
