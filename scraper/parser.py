@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from bs4 import BeautifulSoup
@@ -43,6 +44,177 @@ def _extract_description_wrapper(soup: BeautifulSoup) -> str:
     for br in wrapper.find_all("br"):
         br.replace_with("\n")
     return wrapper.get_text("\n", strip=True)
+
+
+def _extract_gig_tags(soup: BeautifulSoup) -> list[str]:
+    """Extract related tags from .gig-tags-container or #gig-tags-container."""
+    container = soup.find(class_="gig-tags-container") or soup.find(
+        id="gig-tags-container"
+    )
+    if container is None:
+        return []
+
+    tags: list[str] = []
+    seen: set[str] = set()
+    items = container.find_all(["a", "li"])
+    for el in items:
+        text = el.get_text(" ", strip=True)
+        if text and text.lower() not in seen:
+            seen.add(text.lower())
+            tags.append(text)
+
+    if tags:
+        return tags
+
+    raw_text = container.get_text(",", strip=True)
+    return [part.strip() for part in raw_text.split(",") if part.strip()]
+
+
+def _extract_industries(soup: BeautifulSoup) -> str:
+    """Extract industries from <li class='metadata-attribute'> where label is 'Industry'."""
+    for attr_li in soup.find_all("li", class_="metadata-attribute"):
+        label_el = attr_li.find(["p", "span", "strong", "h3", "h4"])
+        label_text = label_el.get_text(" ", strip=True) if label_el else ""
+        if label_text.lower() != "industry":
+            continue
+        ul = attr_li.find("ul")
+        if ul is None:
+            continue
+        values = [
+            li.get_text(" ", strip=True)
+            for li in ul.find_all("li")
+            if li.get_text(strip=True)
+        ]
+        if values:
+            return ", ".join(values)
+    return ""
+
+
+def _extract_packages_table(soup: BeautifulSoup) -> dict[str, Any]:
+    """
+    Extract Basic, Standard, and Premium package data from:
+    1. .price-wrapper elements (highest priority for prices — one per tier column)
+    2. .gig-page-packages-table <table> for all other package fields.
+    """
+    tiers = ("basic", "standard", "premium")
+    result: dict[str, Any] = {}
+    features_by_tier: dict[str, list[str]] = {t: [] for t in tiers}
+
+    # --- 1. Extract prices from .price-wrapper elements ---
+    # Fiverr renders one .price-wrapper per package column in document order:
+    #   <span class="price-wrapper">$50</span>   → Basic
+    #   <span class="price-wrapper">$120</span>  → Standard
+    #   <span class="price-wrapper">$250</span>  → Premium
+    price_els = soup.find_all(class_="price-wrapper")
+    for idx, el in enumerate(price_els[:3]):
+        tier = tiers[idx]
+        price_text = el.get_text(" ", strip=True)
+        if price_text:
+            result[f"{tier}_price"] = price_text
+
+    # --- 2. Fall back to table for all other fields ---
+    container = soup.find(class_="gig-page-packages-table")
+    if container is None:
+        for tier in tiers:
+            if features_by_tier[tier]:
+                result[f"{tier}_features"] = features_by_tier[tier]
+        return result
+
+    table = container if container.name == "table" else container.find("table")
+    if table is None:
+        for tier in tiers:
+            if features_by_tier[tier]:
+                result[f"{tier}_features"] = features_by_tier[tier]
+        return result
+
+    rows = table.find_all("tr")
+    if not rows:
+        return result
+
+    # Determine column offset from header row
+    first_cells = rows[0].find_all(["th", "td"], recursive=False)
+    if len(first_cells) >= 4:
+        col_offset = 1
+    elif len(first_cells) == 3:
+        col_offset = 0
+    else:
+        return result
+
+    # Parse header row: package name (and price if not already found via .price-wrapper)
+    for idx, tier in enumerate(tiers):
+        cell_idx = idx + col_offset
+        if cell_idx >= len(first_cells):
+            continue
+        cell = first_cells[cell_idx]
+
+        # Remove any .price-wrapper sub-elements before reading the header
+        # to avoid double-counting price text that was already captured above.
+        cell_copy = BeautifulSoup(str(cell), "html.parser")
+        for price_el in cell_copy.find_all(class_="price-wrapper"):
+            price_el.decompose()
+
+        lines = [
+            ln.strip()
+            for ln in cell_copy.get_text("\n", strip=True).splitlines()
+            if ln.strip()
+        ]
+        remaining_lines: list[str] = []
+        for ln in lines:
+            if not result.get(f"{tier}_price") and re.search(
+                r"([$€£₹]|USD|EUR|GBP|INR|\d+(?:,\d{{3}})*(?:\.\d+)?)", ln, re.I
+            ) and re.search(r"\d", ln):
+                result[f"{tier}_price"] = ln
+            elif ln.lower() != tier:
+                remaining_lines.append(ln)
+        if remaining_lines and not result.get(f"{tier}_name"):
+            result[f"{tier}_name"] = remaining_lines[0]
+
+    # Parse remaining rows: description, delivery, features
+    for row in rows[1:]:
+        cells = row.find_all(["th", "td"], recursive=False)
+        if len(cells) < col_offset + 1:
+            continue
+
+        row_label = cells[0].get_text(" ", strip=True) if col_offset == 1 else ""
+        label_lower = row_label.lower()
+
+        if row.find("button") and not row_label:
+            continue
+
+        for idx, tier in enumerate(tiers):
+            cell_idx = idx + col_offset
+            if cell_idx >= len(cells):
+                continue
+            cell = cells[cell_idx]
+            text = cell.get_text(" ", strip=True)
+
+            if "description" in label_lower or "summary" in label_lower:
+                if text:
+                    result[f"{tier}_description"] = text
+            elif "delivery" in label_lower:
+                if text:
+                    result[f"{tier}_delivery"] = text
+            elif "price" in label_lower:
+                if not result.get(f"{tier}_price") and text:
+                    result[f"{tier}_price"] = text
+            elif label_lower in ("package", "package name", "name", "title"):
+                if text:
+                    result[f"{tier}_name"] = text
+            elif row_label:
+                if text in ("", "-", "—", "No", "no", "×", "✗"):
+                    continue
+                if text in ("✓", "✔", "Yes", "yes") or (
+                    not text and (cell.find("svg") or cell.find("i"))
+                ):
+                    features_by_tier[tier].append(row_label)
+                else:
+                    features_by_tier[tier].append(f"{row_label}: {text}")
+
+    for tier in tiers:
+        if features_by_tier[tier]:
+            result[f"{tier}_features"] = features_by_tier[tier]
+
+    return result
 
 
 def parse_authorized_html(html: str, source_url: str) -> dict[str, Any]:
@@ -162,6 +334,19 @@ def parse_authorized_html(html: str, source_url: str) -> dict[str, Any]:
     wrapper_desc = _extract_description_wrapper(soup)
     if wrapper_desc:
         raw["gig_description"] = wrapper_desc
+
+    gig_tags = _extract_gig_tags(soup)
+    if gig_tags:
+        raw["related_tags"] = gig_tags
+
+    extracted_industry = _extract_industries(soup)
+    if extracted_industry:
+        raw["industry"] = extracted_industry
+
+    pkg_data = _extract_packages_table(soup)
+    for key, val in pkg_data.items():
+        if val not in (None, "", []):
+            raw[key] = val
 
     if not raw.get("gig_title"):
         raw["gig_title"] = (

@@ -435,3 +435,137 @@ def test_description_wrapper_extraction_preserves_paragraphs_and_bullets():
     assert "- Hashtag research" in rec["gig_description"]
     assert "Second paragraph closing note." in rec["gig_description"]
     assert "Short truncated meta summary" not in rec["gig_description"]
+
+
+def test_gig_tags_container_and_metadata_industry_extraction():
+    from scraper.parser import parse_authorized_html
+
+    html = """
+    <html>
+      <body>
+        <h1>Social Media Management</h1>
+        <ul class="metadata">
+          <li class="metadata-attribute">
+            <p>Platform type</p>
+            <ul><li>Instagram</li></ul>
+          </li>
+          <li class="metadata-attribute">
+            <p>Industry</p>
+            <ul>
+              <li>Animals &amp; pets</li>
+              <li>Beauty &amp; cosmetics</li>
+              <li>E-commerce</li>
+            </ul>
+          </li>
+        </ul>
+        <div class="gig-tags-container">
+          <ul>
+            <li><a href="/tags/social-media">social media</a></li>
+            <li><a href="/tags/content-creator">content creator</a></li>
+            <li><a href="/tags/marketing">marketing</a></li>
+          </ul>
+        </div>
+      </body>
+    </html>
+    """
+    rec = parse_authorized_html(html, "https://public.example.org/gig")
+    assert rec["industry"] == "Animals & pets, Beauty & cosmetics, E-commerce"
+    assert rec["related_tags"] == "social media, content creator, marketing"
+
+
+def test_gig_page_packages_table_extraction():
+    from scraper.parser import parse_authorized_html
+
+    html = """
+    <html>
+      <body>
+        <h1>Web Design Service</h1>
+        <div class="gig-page-packages-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Package</th>
+                <th>
+                  <span class="price-wrapper">$50</span>
+                  Starter Site
+                </th>
+                <th>
+                  <span class="price-wrapper">$120</span>
+                  Business Site
+                </th>
+                <th>
+                  <span class="price-wrapper">$250</span>
+                  Full Store
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Description</td>
+                <td>1-page landing site</td>
+                <td>5-page responsive site</td>
+                <td>Full e-commerce build</td>
+              </tr>
+              <tr>
+                <td>Delivery Time</td>
+                <td>3 days</td>
+                <td>5 days</td>
+                <td>10 days</td>
+              </tr>
+              <tr>
+                <td>Revisions</td>
+                <td>2</td>
+                <td>5</td>
+                <td>Unlimited</td>
+              </tr>
+              <tr>
+                <td>Source code</td>
+                <td>—</td>
+                <td>✓</td>
+                <td>✓</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </body>
+    </html>
+    """
+    rec = parse_authorized_html(html, "https://public.example.org/gig-pkg")
+    # Prices from .package-type-price
+    assert rec["basic_price"] == 50.0
+    assert rec["basic_currency"] == "USD"
+    assert rec["basic_name"] == "Starter Site"
+    assert rec["basic_description"] == "1-page landing site"
+    assert rec["basic_delivery"] == "3 days"
+    assert rec["basic_features"] == "Revisions: 2"
+
+    assert rec["standard_price"] == 120.0
+    assert rec["standard_name"] == "Business Site"
+    assert rec["standard_delivery"] == "5 days"
+    assert rec["standard_features"] == "Revisions: 5; Source code"
+
+    assert rec["premium_price"] == 250.0
+    assert rec["premium_name"] == "Full Store"
+    assert rec["premium_delivery"] == "10 days"
+    assert rec["premium_features"] == "Revisions: Unlimited; Source code"
+
+
+def test_package_type_price_standalone_without_table():
+    """Prices extracted from .price-wrapper even without a packages table."""
+    from scraper.parser import parse_authorized_html
+
+    html = """
+    <html>
+      <body>
+        <h1>Logo Design</h1>
+        <span class="price-wrapper">€30</span>
+        <span class="price-wrapper">€75</span>
+        <span class="price-wrapper">€150</span>
+      </body>
+    </html>
+    """
+    rec = parse_authorized_html(html, "https://public.example.org/logo-gig")
+    assert rec["basic_price"] == 30.0
+    assert rec["basic_currency"] == "EUR"
+    assert rec["standard_price"] == 75.0
+    assert rec["premium_price"] == 150.0
