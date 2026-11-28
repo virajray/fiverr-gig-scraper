@@ -19,8 +19,25 @@
         </div>
 
         <div class="mb-3">
-          <label class="form-label fw-semibold">Optional Image Download Directory</label>
+          <label class="form-label fw-semibold">Image Download Directory</label>
           <input type="text" name="image_download_dir" value="{{ settings.image_download_dir }}" class="form-control" />
+        </div>
+
+        <div class="form-check mb-3">
+          <input
+            class="form-check-input"
+            type="checkbox"
+            name="download_images"
+            value="1"
+            id="downloadImages"
+            {% if settings.download_images %}checked{% endif %}
+          />
+          <label class="form-check-label small fw-semibold" for="downloadImages">
+            Save gig images as files locally and embed them in Excel exports
+          </label>
+          <div class="form-text">
+            When enabled, images are downloaded into the image directory and embedded directly into exported Excel rows.
+          </div>
         </div>
 
         <div class="row g-3 mb-3">

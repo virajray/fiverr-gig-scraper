@@ -140,3 +140,4 @@ GigScope/
 ├── output/                 # Generated .xlsx exports (gitignored)
 └── backups/                # Dated SQLite backups (gitignored)
 ```
+    

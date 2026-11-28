@@ -95,7 +95,28 @@
     </div>
     <div class="gs-card p-3">
       <h2 class="h6 text-uppercase text-muted mb-2">Gig Images</h2>
-      <div class="gs-prewrap font-monospace small">{{ gig.gig_images or "No image references." }}</div>
+      {% if image_items %}
+        <div class="d-flex flex-wrap gap-2 mb-2">
+          {% for img in image_items %}
+            <a href="{{ img.url }}" target="_blank" rel="noopener">
+              <img
+                src="{{ img.url }}"
+                alt="Gig Image"
+                class="img-thumbnail"
+                style="max-height: 120px; max-width: 160px; object-fit: cover;"
+              />
+            </a>
+          {% endfor %}
+        </div>
+        <details class="small text-muted mt-2">
+          <summary>View file paths / URLs</summary>
+          <div class="gs-prewrap font-monospace small mt-1">{{ gig.gig_images }}</div>
+        </details>
+      {% elif gig.gig_images %}
+        <div class="gs-prewrap font-monospace small">{{ gig.gig_images }}</div>
+      {% else %}
+        <span class="small text-muted">No image references.</span>
+      {% endif %}
     </div>
   </div>
 </div>

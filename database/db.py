@@ -80,7 +80,7 @@ def init_db(db_path: Path | str) -> None:
         defaults = {
             "export_dir": str(Config.EXPORT_DIR),
             "image_download_dir": str(Config.IMAGE_DOWNLOAD_DIR),
-            "download_images": "0",
+            "download_images": "1",
             "duplicate_policy": Config.DEFAULT_DUPLICATE_POLICY,
             "confirm_overwrite_edited": "1",
             "page_size": str(Config.DEFAULT_PAGE_SIZE),

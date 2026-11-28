@@ -14,6 +14,7 @@ from flask import (
     render_template,
     request,
     send_file,
+    send_from_directory,
     url_for,
 )
 
@@ -133,7 +134,29 @@ def gig_details(gig_id: int):
     gig = get_gig_by_id(current_app.config["DATABASE_PATH"], gig_id)
     if gig is None:
         abort(404)
-    return render_template("gig_details.html", gig=gig)
+
+    # Prepare image items with display URLs (local static route vs web URL)
+    raw_images = gig.get("gig_images") or ""
+    image_items = []
+    for line in raw_images.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        p = Path(line)
+        if p.exists() and p.is_file():
+            image_items.append({"is_local": True, "filename": p.name, "url": url_for("gigs.serve_image", filename=p.name), "raw": line})
+        else:
+            image_items.append({"is_local": False, "filename": "", "url": line, "raw": line})
+
+    return render_template("gig_details.html", gig=gig, image_items=image_items)
+
+
+@gigs_bp.route("/gigs/images/<path:filename>", methods=["GET"])
+def serve_image(filename: str):
+    """Serve a locally downloaded gig image."""
+    settings = get_settings(current_app.config["DATABASE_PATH"])
+    image_dir = Path(settings["image_download_dir"] or current_app.config["IMAGE_DOWNLOAD_DIR"])
+    return send_from_directory(image_dir, filename)
 
 
 @gigs_bp.route("/gigs/<int:gig_id>/edit", methods=["GET", "POST"])

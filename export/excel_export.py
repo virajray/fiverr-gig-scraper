@@ -7,10 +7,11 @@ from pathlib import Path
 from typing import Any
 
 from openpyxl import Workbook
+from openpyxl.drawing.image import Image as OpenpyxlImage
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from database.db import GIG_COLUMNS
+from database.db import DB_FIELD_NAMES, GIG_COLUMNS
 
 NUMERIC_FLOAT_COLUMNS = {
     "basic_price",
@@ -104,7 +105,10 @@ def export_gigs_to_excel(
     ws.row_dimensions[1].height = 26
 
     # Write one row per gig
+    images_col_idx = DB_FIELD_NAMES.index("gig_images") + 1
+
     for row_idx, gig in enumerate(gigs, start=2):
+        has_embedded_image = False
         for col_idx, (db_col, _) in enumerate(GIG_COLUMNS, start=1):
             raw_val = gig.get(db_col)
 
@@ -131,6 +135,32 @@ def export_gigs_to_excel(
                     cell.font = link_font
                 else:
                     cell.font = body_font
+            elif db_col == "gig_images":
+                # Check if there is a local image file to embed
+                val_str = "" if raw_val is None else str(raw_val).strip()
+                embedded = False
+                lines = [ln.strip() for ln in val_str.splitlines() if ln.strip()]
+                for ln in lines:
+                    p = Path(ln)
+                    if p.exists() and p.is_file() and p.suffix.lower() in (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp"):
+                        try:
+                            img = OpenpyxlImage(str(p))
+                            # Scale thumbnail gracefully to fit row
+                            orig_w, orig_h = img.width, img.height
+                            max_w, max_h = 100, 75
+                            scale = min(max_w / orig_w, max_h / orig_h, 1.0)
+                            img.width = int(orig_w * scale)
+                            img.height = int(orig_h * scale)
+                            cell_coord = f"{get_column_letter(col_idx)}{row_idx}"
+                            ws.add_image(img, cell_coord)
+                            embedded = True
+                            has_embedded_image = True
+                            break
+                        except Exception:
+                            pass
+                cell = ws.cell(row=row_idx, column=col_idx, value=val_str if not embedded else "")
+                cell.font = body_font
+                cell.alignment = wrap_alignment
             else:
                 cell = ws.cell(
                     row=row_idx,
@@ -139,6 +169,9 @@ def export_gigs_to_excel(
                 )
                 cell.font = body_font
                 cell.alignment = wrap_alignment
+
+        if has_embedded_image:
+            ws.row_dimensions[row_idx].height = 60
 
     # Freeze header row and enable AutoFilter
     ws.freeze_panes = "A2"

@@ -404,7 +404,7 @@ def test_live_public_url_html_jsonld_parsing(app_ctx, client, monkeypatch):
     assert rec["standard_price"] == 95.0
     assert rec["total_reviews"] == 31
     assert rec["average_rating"] == 4.9
-    assert "https://cdn.example.org/thumb.png" in rec["gig_images"]
+    assert rec["gig_images"].endswith(".png")
 
 
 def test_description_wrapper_extraction_preserves_paragraphs_and_bullets():
@@ -569,3 +569,29 @@ def test_package_type_price_standalone_without_table():
     assert rec["basic_currency"] == "EUR"
     assert rec["standard_price"] == 75.0
     assert rec["premium_price"] == 150.0
+
+
+def test_image_download_and_excel_embedding(tmp_path: Path):
+    from PIL import Image as PILImage
+    from scraper.collector import download_gig_images
+
+    # Create dummy local images
+    img_dir = tmp_path / "downloaded_images"
+    img_dir.mkdir(parents=True, exist_ok=True)
+    test_img = img_dir / "sample_pic.png"
+    pil_img = PILImage.new("RGB", (60, 40), color="blue")
+    pil_img.save(test_img)
+
+    # Test excel export embedding
+    record = {
+        "gig_url": "https://sample.gigscope.local/gigs/image-test",
+        "gig_title": "Gig with Embedded Image",
+        "gig_images": str(test_img),
+    }
+
+    xlsx_path = export_gigs_to_excel([record], tmp_path / "output", "test_images.xlsx")
+    wb = openpyxl.load_workbook(xlsx_path)
+    ws = wb["Gigs"]
+    # Check that openpyxl drawing image was added
+    assert len(ws._images) == 1
+    assert ws.row_dimensions[2].height == 60

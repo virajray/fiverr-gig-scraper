@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import ipaddress
+import mimetypes
 import threading
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -68,6 +71,86 @@ class SampleSourceAdapter(SourceAdapter):
         record = normalize_gig_record(item)
         record["scraped_date"] = utc_now_iso()
         return record
+
+
+def download_gig_images(
+    image_refs: str,
+    image_dir: Path | str,
+    allowed_hosts: list[str],
+    allow_public_urls: bool = True,
+    timeout: int = 10,
+) -> str:
+    """
+    Download image URLs and return local saved file paths separated by line breaks.
+    If an item is already a local path or cannot be downloaded, keep it gracefully.
+    """
+    if not image_refs:
+        return ""
+
+    dest_dir = Path(image_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    lines = [ln.strip() for ln in image_refs.splitlines() if ln.strip()]
+    saved_paths: list[str] = []
+
+    for img_url in lines:
+        if not img_url.startswith(("http://", "https://")):
+            saved_paths.append(img_url)
+            continue
+
+        ok, validated_url, err = validate_url_against_allowlist(
+            img_url,
+            allowed_hosts,
+            resolve_dns=True,
+            allow_public_urls=allow_public_urls,
+        )
+        if not ok:
+            saved_paths.append(img_url)
+            continue
+
+        try:
+            resp = requests.get(
+                validated_url,
+                headers={"User-Agent": "GigScope/1.0 (Local Research Tool)"},
+                timeout=(timeout, timeout),
+                stream=True,
+            )
+            if resp.status_code != 200:
+                saved_paths.append(img_url)
+                resp.close()
+                continue
+
+            content_type = resp.headers.get("Content-Type", "").split(";")[0].strip()
+            ext = mimetypes.guess_extension(content_type) or ""
+            if not ext:
+                parsed_path = urlparse(img_url).path
+                suffix = Path(parsed_path).suffix.lower()
+                ext = suffix if suffix in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp") else ".jpg"
+
+            url_hash = hashlib.sha256(img_url.encode("utf-8")).hexdigest()[:16]
+            local_filename = f"img_{url_hash}{ext}"
+            file_path = dest_dir / local_filename
+
+            if not file_path.exists():
+                total_bytes = 0
+                with open(file_path, "wb") as f:
+                    for chunk in resp.iter_content(chunk_size=16384):
+                        if not chunk:
+                            continue
+                        total_bytes += len(chunk)
+                        if total_bytes > Config.MAX_IMAGE_BYTES:
+                            break
+                        f.write(chunk)
+            resp.close()
+
+            if file_path.exists() and file_path.stat().st_size > 0:
+                saved_paths.append(str(file_path))
+            else:
+                saved_paths.append(img_url)
+        except Exception:
+            saved_paths.append(img_url)
+
+    return "\n".join(saved_paths)
 
 
 class AuthorizedHttpSourceAdapter(SourceAdapter):
@@ -245,6 +328,8 @@ class CollectionManager:
         settings = get_settings(self.db_path)
         allowed_hosts = settings["allowed_hosts"]
         allow_public_urls = settings["allow_public_urls"]
+        download_images = settings["download_images"]
+        image_dir = settings["image_download_dir"] or Config.IMAGE_DOWNLOAD_DIR
         timeout = settings["request_timeout"]
         duplicate_policy = settings["duplicate_policy"]
 
@@ -318,6 +403,14 @@ class CollectionManager:
 
                 try:
                     record = adapter.fetch_and_parse(norm_url, timeout=timeout)
+                    if download_images and record.get("gig_images"):
+                        record["gig_images"] = download_gig_images(
+                            record["gig_images"],
+                            image_dir=image_dir,
+                            allowed_hosts=allowed_hosts,
+                            allow_public_urls=allow_public_urls,
+                            timeout=timeout,
+                        )
                     status, gig_id, msg = upsert_collected_gig(
                         self.db_path,
                         record,
