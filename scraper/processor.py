@@ -312,6 +312,8 @@ def normalize_gig_record(raw: dict[str, Any]) -> dict[str, Any]:
     record["gig_title"] = clean_single_line(raw.get("gig_title"))
     record["seller_username"] = clean_single_line(raw.get("seller_username"))
     record["industry"] = clean_single_line(raw.get("industry"))
+    record["service_type"] = clean_single_line(raw.get("service_type"))
+    record["metadata"] = clean_single_line(raw.get("metadata"))
     record["gig_description"] = clean_multiline_text(raw.get("gig_description"))
 
     for tier in ("basic", "standard", "premium"):

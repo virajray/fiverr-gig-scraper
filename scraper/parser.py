@@ -70,24 +70,94 @@ def _extract_gig_tags(soup: BeautifulSoup) -> list[str]:
     return [part.strip() for part in raw_text.split(",") if part.strip()]
 
 
-def _extract_industries(soup: BeautifulSoup) -> str:
-    """Extract industries from <li class='metadata-attribute'> where label is 'Industry'."""
-    for attr_li in soup.find_all("li", class_="metadata-attribute"):
-        label_el = attr_li.find(["p", "span", "strong", "h3", "h4"])
-        label_text = label_el.get_text(" ", strip=True) if label_el else ""
-        if label_text.lower() != "industry":
-            continue
-        ul = attr_li.find("ul")
-        if ul is None:
-            continue
-        values = [
-            li.get_text(" ", strip=True)
-            for li in ul.find_all("li")
-            if li.get_text(strip=True)
-        ]
-        if values:
-            return ", ".join(values)
+def _extract_seller_username(soup: BeautifulSoup) -> str:
+    """
+    Extract seller name from 'Scroll to about the seller' element or link,
+    with fallbacks to profile links, schema/meta, etc.
+    """
+    # 1. Look for element with aria-label / title / text matching 'Scroll to about the seller'
+    seller_scroll = soup.find(
+        lambda tag: tag.name in ("a", "button", "div", "span")
+        and (
+            "scroll to about the seller" in (tag.get("aria-label") or "").lower()
+            or "scroll to about the seller" in (tag.get("title") or "").lower()
+            or "scroll to about the seller" in tag.get_text(" ", strip=True).lower()
+        )
+    )
+    if seller_scroll:
+        text = seller_scroll.get_text(" ", strip=True)
+        cleaned = re.sub(r"(?i)scroll\s+to\s+about\s+(the\s+)?seller[:\s-]*", "", text).strip()
+        if cleaned:
+            return cleaned
+
+        parent = seller_scroll.parent
+        if parent:
+            user_link = parent.find("a", href=re.compile(r"^/[a-zA-Z0-9_-]+/?$"))
+            if user_link and user_link.get_text(strip=True):
+                return user_link.get_text(" ", strip=True)
+
+    about_seller = soup.find(class_=re.compile(r"seller-profile|about-seller|seller-card", re.I)) or soup.find(
+        id=re.compile(r"about-seller", re.I)
+    )
+    if about_seller:
+        name_el = about_seller.find(["h2", "h3", "h4", "a", "strong"], class_=re.compile(r"name|username", re.I))
+        if name_el and name_el.get_text(strip=True):
+            return name_el.get_text(" ", strip=True)
+
     return ""
+
+
+def _extract_metadata_attributes(soup: BeautifulSoup) -> dict[str, str]:
+    """
+    Extract data from metadata elements like <li class='metadata-attribute'>:
+    Extracts Industry, Service Type, and any other metadata fields under their respective subheadings.
+    """
+    attributes: dict[str, list[str]] = {}
+
+    for attr_li in soup.find_all(["li", "div"], class_=re.compile(r"metadata-attribute|gig-metadata", re.I)):
+        label_el = attr_li.find(["p", "span", "strong", "h3", "h4", "label"])
+        label_text = label_el.get_text(" ", strip=True) if label_el else ""
+        if not label_text:
+            continue
+
+        label_key = label_text.strip().rstrip(":")
+
+        ul = attr_li.find(["ul", "ol"])
+        if ul:
+            values = [
+                li.get_text(" ", strip=True)
+                for li in ul.find_all("li")
+                if li.get_text(strip=True)
+            ]
+        else:
+            text = attr_li.get_text(" ", strip=True)
+            val_text = re.sub(f"^{re.escape(label_text)}", "", text, flags=re.I).strip()
+            values = [val_text] if val_text else []
+
+        if values:
+            if label_key not in attributes:
+                attributes[label_key] = []
+            for v in values:
+                if v and v not in attributes[label_key]:
+                    attributes[label_key].append(v)
+
+    result: dict[str, str] = {}
+    other_metadata: list[str] = []
+
+    for key, vals in attributes.items():
+        joined_val = ", ".join(vals)
+        k_lower = key.lower()
+        if "industry" in k_lower:
+            result["industry"] = joined_val
+        elif "service type" in k_lower:
+            result["service_type"] = joined_val
+        else:
+            other_metadata.append(f"{key}: {joined_val}")
+
+    if other_metadata:
+        result["metadata"] = "; ".join(other_metadata)
+
+    return result
 
 
 def _extract_packages_table(soup: BeautifulSoup) -> dict[str, Any]:
@@ -339,14 +409,21 @@ def parse_authorized_html(html: str, source_url: str) -> dict[str, Any]:
     if gig_tags:
         raw["related_tags"] = gig_tags
 
-    extracted_industry = _extract_industries(soup)
-    if extracted_industry:
-        raw["industry"] = extracted_industry
+    # Extract metadata attributes (Industry, Service Type, Metadata)
+    metadata_attrs = _extract_metadata_attributes(soup)
+    for k, v in metadata_attrs.items():
+        if v:
+            raw[k] = v
 
     pkg_data = _extract_packages_table(soup)
     for key, val in pkg_data.items():
         if val not in (None, "", []):
             raw[key] = val
+
+    # Extract seller name (highest priority from 'Scroll to about the seller' or seller card)
+    seller_name = _extract_seller_username(soup)
+    if seller_name:
+        raw["seller_username"] = seller_name
 
     if not raw.get("gig_title"):
         raw["gig_title"] = (

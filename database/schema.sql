@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS gigs (
     gig_title TEXT NOT NULL DEFAULT '',
     seller_username TEXT NOT NULL DEFAULT '',
     industry TEXT NOT NULL DEFAULT '',
+    service_type TEXT NOT NULL DEFAULT '',
+    metadata TEXT NOT NULL DEFAULT '',
     gig_description TEXT NOT NULL DEFAULT '',
     basic_price REAL,
     basic_currency TEXT NOT NULL DEFAULT '',

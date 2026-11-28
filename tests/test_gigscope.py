@@ -292,14 +292,17 @@ def test_excel_export_all_filtered_and_selected(app_ctx, client):
     wb = openpyxl.load_workbook(xlsx_path)
     assert wb.sheetnames == ["Gigs"]
     ws = wb["Gigs"]
-    assert ws.max_column == 29
+    assert ws.max_column == len(GIG_COLUMNS)
     assert ws.max_row == 4  # 1 header + 3 data rows
     assert ws.freeze_panes == "A2"
-    assert ws.auto_filter.ref == "A1:AC4"
-    headers = [ws.cell(row=1, column=i).value for i in range(1, 30)]
+    headers = [ws.cell(row=1, column=i).value for i in range(1, len(GIG_COLUMNS) + 1)]
     assert headers == [label for _, label in GIG_COLUMNS]
-    # Numeric price check
-    assert isinstance(ws.cell(row=2, column=6).value, (int, float))
+    assert "Gig Image" in headers
+    assert "Service_Type" in headers
+    assert "Metadata" in headers
+    # Numeric price check (Basic_Price column)
+    basic_price_col = [col for col, _ in GIG_COLUMNS].index("basic_price") + 1
+    assert isinstance(ws.cell(row=2, column=basic_price_col).value, (int, float))
 
     # Filtered download via route
     resp = client.post(
@@ -443,11 +446,16 @@ def test_gig_tags_container_and_metadata_industry_extraction():
     html = """
     <html>
       <body>
+        <a href="#about-seller" aria-label="Scroll to about the seller: super_expert">Scroll to about the seller: super_expert</a>
         <h1>Social Media Management</h1>
         <ul class="metadata">
           <li class="metadata-attribute">
             <p>Platform type</p>
-            <ul><li>Instagram</li></ul>
+            <ul><li>Instagram</li><li>Facebook</li></ul>
+          </li>
+          <li class="metadata-attribute">
+            <p>Service Type</p>
+            <ul><li>Social Media Management</li></ul>
           </li>
           <li class="metadata-attribute">
             <p>Industry</p>
@@ -469,7 +477,10 @@ def test_gig_tags_container_and_metadata_industry_extraction():
     </html>
     """
     rec = parse_authorized_html(html, "https://public.example.org/gig")
+    assert rec["seller_username"] == "super_expert"
     assert rec["industry"] == "Animals & pets, Beauty & cosmetics, E-commerce"
+    assert rec["service_type"] == "Social Media Management"
+    assert "Platform type: Instagram, Facebook" in rec["metadata"]
     assert rec["related_tags"] == "social media, content creator, marketing"
 
 

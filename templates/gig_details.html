@@ -9,6 +9,9 @@
     <div class="small text-muted">
       Seller: <strong>{{ gig.seller_username or "—" }}</strong>
       &middot; Industry: <strong>{{ gig.industry or "—" }}</strong>
+      {% if gig.service_type %}
+        &middot; Service Type: <strong>{{ gig.service_type }}</strong>
+      {% endif %}
       &middot; Scraped: {{ gig.scraped_date }}
       {% if gig.is_manually_edited %}
         <span class="badge bg-info text-dark ms-1">Manually Edited</span>
@@ -47,6 +50,28 @@
       <div>{{ gig.average_rating if gig.average_rating is not none else "—" }}</div>
     </div>
   </div>
+  {% if gig.industry or gig.service_type or gig.metadata %}
+    <div class="row g-3 border-top mt-2 pt-2">
+      {% if gig.industry %}
+        <div class="col-md-4">
+          <div class="small text-muted fw-semibold">Industry</div>
+          <div>{{ gig.industry }}</div>
+        </div>
+      {% endif %}
+      {% if gig.service_type %}
+        <div class="col-md-4">
+          <div class="small text-muted fw-semibold">Service Type</div>
+          <div>{{ gig.service_type }}</div>
+        </div>
+      {% endif %}
+      {% if gig.metadata %}
+        <div class="col-md-4">
+          <div class="small text-muted fw-semibold">Metadata</div>
+          <div class="small">{{ gig.metadata }}</div>
+        </div>
+      {% endif %}
+    </div>
+  {% endif %}
 </div>
 
 <div class="gs-card p-3 mb-4">

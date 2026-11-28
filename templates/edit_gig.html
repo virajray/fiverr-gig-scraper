@@ -34,6 +34,14 @@
       <label class="form-label fw-semibold">Industry</label>
       <input type="text" name="industry" value="{{ gig.get('industry', '') }}" class="form-control" />
     </div>
+    <div class="col-md-4">
+      <label class="form-label fw-semibold">Service Type</label>
+      <input type="text" name="service_type" value="{{ gig.get('service_type', '') }}" class="form-control" />
+    </div>
+    <div class="col-md-8">
+      <label class="form-label fw-semibold">Metadata</label>
+      <input type="text" name="metadata" value="{{ gig.get('metadata', '') }}" class="form-control" />
+    </div>
     <div class="col-md-2">
       <label class="form-label fw-semibold">Total Reviews</label>
       <input type="number" name="total_reviews" value="{{ gig.get('total_reviews') if gig.get('total_reviews') is not none else '' }}" class="form-control" />

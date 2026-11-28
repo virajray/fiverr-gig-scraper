@@ -133,6 +133,7 @@
               <th>Gig Title</th>
               <th>Seller</th>
               <th>Industry</th>
+              <th>Service Type / Metadata</th>
               <th>Basic Price</th>
               <th>Reviews / Rating</th>
               <th>Scraped Date</th>
@@ -155,6 +156,11 @@
                 </td>
                 <td>{{ g.seller_username or "—" }}</td>
                 <td>{{ g.industry or "—" }}</td>
+                <td class="small">
+                  {% if g.service_type %}<div><strong>Type:</strong> {{ g.service_type }}</div>{% endif %}
+                  {% if g.metadata %}<div class="text-muted text-truncate" style="max-width: 200px;" title="{{ g.metadata }}">{{ g.metadata }}</div>{% endif %}
+                  {% if not g.service_type and not g.metadata %}—{% endif %}
+                </td>
                 <td>
                   {% if g.basic_price is not none %}
                     {{ g.basic_currency }} {{ "%.2f"|format(g.basic_price) }}

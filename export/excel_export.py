@@ -38,6 +38,8 @@ COLUMN_WIDTHS = {
     "gig_title": 34,
     "seller_username": 20,
     "industry": 22,
+    "service_type": 22,
+    "metadata": 30,
     "gig_description": 45,
     "basic_price": 13,
     "basic_currency": 15,

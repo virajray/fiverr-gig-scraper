@@ -18,6 +18,8 @@ GIG_COLUMNS: list[tuple[str, str]] = [
     ("gig_title", "Gig_Title"),
     ("seller_username", "Seller_Username"),
     ("industry", "Industry"),
+    ("service_type", "Service_Type"),
+    ("metadata", "Metadata"),
     ("gig_description", "Gig_Description"),
     ("basic_price", "Basic_Price"),
     ("basic_currency", "Basic_Currency"),
@@ -41,7 +43,7 @@ GIG_COLUMNS: list[tuple[str, str]] = [
     ("related_tags", "Related_Tags"),
     ("total_reviews", "Total_Reviews"),
     ("average_rating", "Average_Rating"),
-    ("gig_images", "Gig_Images"),
+    ("gig_images", "Gig Image"),
     ("scraped_date", "Scraped_Date"),
 ]
 
@@ -77,6 +79,13 @@ def init_db(db_path: Path | str) -> None:
     schema_sql = schema_path.read_text(encoding="utf-8")
     with get_connection(db_path) as conn:
         conn.executescript(schema_sql)
+        # Migrate existing database if service_type or metadata column missing
+        cols = [r["name"] for r in conn.execute("PRAGMA table_info(gigs)").fetchall()]
+        if "service_type" not in cols:
+            conn.execute("ALTER TABLE gigs ADD COLUMN service_type TEXT NOT NULL DEFAULT ''")
+        if "metadata" not in cols:
+            conn.execute("ALTER TABLE gigs ADD COLUMN metadata TEXT NOT NULL DEFAULT ''")
+
         defaults = {
             "export_dir": str(Config.EXPORT_DIR),
             "image_download_dir": str(Config.IMAGE_DOWNLOAD_DIR),
